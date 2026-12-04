@@ -7,7 +7,7 @@ import { HudState } from "../game/Types";
 import styles from "./GameView.module.css";
 import Inventory from "./Inventory";
 import { itemImage } from "../game/Assets";
-import { enterFullscreen, isFullscreen, supportsFullscreen, unlockGameKeyboard } from "../game/Fullscreen";
+import { enterFullscreen, exitFullscreen, isFullscreen, supportsFullscreen, unlockGameKeyboard } from "../game/Fullscreen";
 
 const ZONE_COLORS = ["#8ff06a", "#e8d36a", "#f0954e", "#ff5a5a"];
 
@@ -93,16 +93,6 @@ function GameView({ name }:{ name:string }) {
         if (hud?.me?.dead) closePanels();
     }, [hud?.me?.dead, closePanels]);
 
-    // Телефон: если вышли из полноэкранного режима, следующее касание снова прячет адресную строку
-    useEffect(() => {
-        if (!window.matchMedia("(pointer: coarse)").matches) {
-            return;
-        }
-        const again = () => enterFullscreen();
-        window.addEventListener("touchend", again);
-        return () => window.removeEventListener("touchend", again);
-    }, []);
-
     // Колесо мыши — смена инструмента и оружия
     useEffect(() => {
         let last = 0;
@@ -175,9 +165,9 @@ function GameView({ name }:{ name:string }) {
         <div className={styles.root}>
             <div ref={hostRef} className={styles.canvas} />
 
-            {fullscreenAvailable && !fullscreen && (
-                <button className={styles.fullscreenButton} onClick={() => { void enterFullscreen(); }}>
-                    ⛶ На весь экран
+            {fullscreenAvailable && (
+                <button type="button" className={styles.fullscreenButton} aria-label={fullscreen ? "Выйти из полноэкранного режима" : "На весь экран"} title={fullscreen ? "Выйти из полноэкранного режима" : "На весь экран"} onClick={() => { void (fullscreen ? exitFullscreen() : enterFullscreen()); }}>
+                    <span aria-hidden="true">{fullscreen ? "⤢" : "⛶"}</span><span className={styles.fullscreenLabel}>{fullscreen ? "Выйти из полного экрана" : "На весь экран"}</span>
                 </button>
             )}
 

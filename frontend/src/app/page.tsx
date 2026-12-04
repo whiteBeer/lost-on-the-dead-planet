@@ -3,7 +3,6 @@
 import dynamic from "next/dynamic";
 import React, { useEffect, useState } from "react";
 import styles from "./page.module.css";
-import { enterFullscreen } from "../game/Fullscreen";
 
 // Pixi работает только в браузере
 const GameView = dynamic(() => import("../components/GameView"), { ssr: false });
@@ -24,11 +23,6 @@ function Main() {
     const start = (event:React.FormEvent) => {
         event.preventDefault();
         localStorage.setItem(NAME_KEY, name.trim());
-        // Нажатие «Играть» — жест игрока, только по нему браузер разрешает убрать адресную строку
-        enterFullscreen();
-        if (isTouch) {
-            (screen.orientation as ScreenOrientation & { lock?:(o:string) => Promise<void> })?.lock?.("landscape")?.catch(() => {});
-        }
         setPlaying(true);
     };
 
