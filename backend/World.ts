@@ -231,6 +231,90 @@ export class World extends EventEmitter {
         this.zoneBase64 = Buffer.from(this.map.zone).toString("base64");
     }
 
+    private bots = new Map<Player, { heading:number, turnAt:number }>();
+
+    enableBots() {
+        for (const name of ["Искра", "Шорох", "Север", "Туман", "Кедр", "Сойка", "Кремень", "Вьюга"]) {
+            const socketId = "bot:" + name;
+            if (this.bySocket.has(socketId)) continue;
+            const player = this.addPlayer(socketId, name);
+            if (player) this.bots.set(player, { heading: 0, turnAt: 0 });
+        }
+    }
+
+    isBot(player:Player) {
+        return this.bots.has(player);
+    }
+
+    private updateBots(now:number) {
+        for (const [p, brain] of this.bots) {
+            if (p.dead) {
+                if (now - p.deadAt > 4000) this.respawn(p);
+                continue;
+            }
+            if (now < p.lastInputAt + 140) continue;
+            if (now >= brain.turnAt) {
+                brain.heading = Math.random() * Math.PI * 2;
+                brain.turnAt = now + 2500 + Math.random() * 4000;
+            }
+            if (p.offers.length) this.pickPerk(p, Math.floor(Math.random() * p.offers[0].length));
+            if (p.hp < p.stats.maxHp - 24) this.quickHeal(p);
+            if (p.food < 60) this.quickUse(p, "food");
+            if (p.water < 60) this.quickUse(p, "water");
+            for (const from of p.invitedBy.keys()) {
+                if (this.acceptInvite(p, from)) break;
+            }
+            const gun = p.gunId && WEAPONS[p.gunId];
+            if (gun && (p.weaponId === gun.id ? p.ammo : p.gunAmmo) + (gun.ammo ? this.countItem(p, gun.ammo) : 0) > 0) {
+                this.switchSlot(p, "gun");
+                if (!p.ammo) this.reload(p);
+            } else {
+                this.switchSlot(p, "tool");
+            }
+            const weapon = this.weaponOf(p);
+            let goal:Coords = p;
+            let attack = false;
+            let best = 620;
+            const consider = (target:Coords, hostile:boolean, weight = 1) => {
+                const score = Math.hypot(target.x - p.x, target.y - p.y) * weight;
+                if (score < best && this.canReach(p.x, p.y, target.x, target.y)) {
+                    best = score;
+                    goal = target;
+                    attack = hostile;
+                }
+            };
+            for (const other of this.players.values()) {
+                if (other !== p && !other.dead && now >= other.protectedUntil && !(p.teamId && p.teamId === other.teamId))
+                    consider(other, true);
+            }
+            this.enemyGrid.query(p.x, p.y, 620, e => {
+                if (!e.cfg.faction && e.hp > 0 && !(e.cfg.stealth && now > e.revealedUntil && Math.hypot(e.x-p.x, e.y-p.y) > e.cfg.stealth)) consider(e, true);
+            });
+            for (const item of this.pickups.values()) {
+                if (item.kind === "weapon" && !p.gunId) consider(item, false, 0.65);
+            }
+            if (!p.gunId) this.obstacleGrid.query(p.x, p.y, 420, el => {
+                if (el.alive && el.kind === "crate") consider(el, true, 0.85);
+            });
+            let angle = goal === p ? brain.heading : Math.atan2(goal.y - p.y, goal.x - p.x);
+            const aim = angle;
+            const distance = Math.hypot(goal.x - p.x, goal.y - p.y);
+            const range = weapon.melee?.range ?? weapon.range;
+            const fire = attack && distance < range + (weapon.melee ? 24 : 0);
+            let step = this.baseSpeedOf(p) * Math.min(0.25, (now - p.lastInputAt) / 1000);
+            if (fire && distance < range * 0.74) step = 0;
+            for (const offset of [0, 0.7, -0.7, 1.5, -1.5, Math.PI]) {
+                angle = aim + offset;
+                const x = p.x + Math.cos(angle) * step, y = p.y + Math.sin(angle) * step;
+                if (this.isBlocked(x, y, WORLD.playerRadius)) continue;
+                this.handleInput(p, { x, y, r: aim, f: fire });
+                break;
+            }
+            if (!p.gunId || goal !== p && !attack) this.takePickup(p);
+            p.got.length = 0;
+        }
+    }
+
     start() {
         if (this.timer) {
             return;
@@ -300,7 +384,7 @@ export class World extends EventEmitter {
     // ---------- Игроки ----------
 
     addPlayer(socketId:string, rawName:unknown):Player | null {
-        if (this.players.size >= WORLD.maxPlayers) {
+        if (this.players.size - this.bots.size >= WORLD.maxPlayers) {
             return null;
         }
         const id = this.nextId++;
@@ -1548,6 +1632,7 @@ export class World extends EventEmitter {
             this.enemyGrid.insert(enemy);
         }
 
+        this.updateBots(now);
         this.updatePlayers(now, dt);
         this.updateEnemies(now, dt);
         this.updateBullets(dt);

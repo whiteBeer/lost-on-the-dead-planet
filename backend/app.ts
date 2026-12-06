@@ -34,6 +34,7 @@ class Server {
         this.world.on("roster", () => this.sendRoster());
         this.world.on("feed", event => this.io.emit("feed", event));
         this.world.on("announce", text => this.io.emit("announce", text));
+        this.world.enableBots();
         this.world.start();
         this.handleGlobalErrors();
     }
@@ -107,6 +108,7 @@ class Server {
             this.io.emit("obs", changes);
         }
         for (const player of this.world.allPlayers()) {
+            if (this.world.isBot(player)) continue;
             this.io.to(player.socketId).emit("s", this.world.buildSnapshot(player));
         }
     }
@@ -114,6 +116,7 @@ class Server {
     private sendRoster() {
         const roster = this.world.buildRoster();
         for (const player of this.world.allPlayers()) {
+            if (this.world.isBot(player)) continue;
             this.io.to(player.socketId).emit("roster", {
                 ...roster,
                 mates: this.world.getTeammatePositions(player)
